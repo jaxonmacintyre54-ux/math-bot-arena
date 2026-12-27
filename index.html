@@ -10,7 +10,7 @@
 <script>
 (()=>{
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),feed=document.getElementById('feed');
-let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,nextTeam=0,nextTurnAt=0,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null,cloudBotLastRequest=new Map();
+let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,nextTeam=0,nextTurnAt=0,turnWaiting=false,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null,cloudBotLastRequest=new Map();
 const colors=['#ef476f','#118ab2','#06a77d','#9b5de5','#f08c28','#536dfe','#c445b5','#52796f'];
 const names=['Nova','ZigZag','Orbit','Vector','Pulse','Drift','Prism','Echo','Comet','Mantis','Axiom','Quark'];
 const roles=['Strategist','Duelist','Orbit','Trickster','Defender','Pursuer'];
@@ -46,7 +46,7 @@ function say(b,msg){
  showBubble(b,msg);
 }
 function createBot(x,y,team){const id=++nextId;return{id,name:names[(id-1)%names.length],team,color:colors[(id-1)%colors.length],x:x??rand(45,W-45),y:y??rand(45,H-45),vx:rand(-1,1),vy:rand(-1,1),angle:rand(0,6.28),phase:rand(0,6.28),role:roles[(id-1)%roles.length],hp:100,age:rand(0,2),cool:rand(.2,1.8),bubble:'',bubbleTime:0,shots:0,personality:(id-1)%5,think:rand(.2,1)};}
-function reset(){bots=[];shots=[];dents=[];nextId=0;nextFireIndex=0;nextTeam=0;nextTurnAt=0;for(let i=0;i<6;i++)bots.push(createBot(W*(.17+(i%3)*.32),H*(i<3?.22:.76),i<3?0:1));log('<b>Arena:</b> New match started.');}
+function reset(){bots=[];shots=[];dents=[];nextId=0;nextFireIndex=0;nextTeam=0;nextTurnAt=0;turnWaiting=false;for(let i=0;i<6;i++)bots.push(createBot(W*(.17+(i%3)*.32),H*(i<3?.22:.76),i<3?0:1));log('<b>Arena:</b> New match started.');}
 function nearestEnemy(b){let list=bots.filter(o=>o.team!==b.team&&o.hp>0);list.sort((a,c)=>dist(b,a)-dist(b,c));return list[0]||null;}
 function avoidVector(b){let ax=0,ay=0;for(const o of obstacles){let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1,min=o.r+30;if(d<min){let f=(min-d)/min;ax+=dx/d*f*2.8;ay+=dy/d*f*2.8;}}for(const o of bots){if(o===b)continue;let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;if(d<28){let f=(28-d)/28;ax+=dx/d*f*1.8;ay+=dy/d*f*1.8;}}let margin=35;if(b.x<margin)ax+=(margin-b.x)/margin*2;if(b.x>W-margin)ax-=(b.x-(W-margin))/margin*2;if(b.y<margin)ay+=(margin-b.y)/margin*2;if(b.y>H-margin)ay-=(b.y-(H-margin))/margin*2;return{x:ax,y:ay};}
 function planMove(b,e,dt){const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,avoid=avoidVector(b);let tx=ux,ty=uy;const t=b.age+b.phase;switch(b.personality){case 0:{let side=Math.sin(t*1.5)>.25?1:-1;tx=ux*.75-uy*side*.65;ty=uy*.75+ux*side*.65;break;}case 1:{let z=Math.sin(t*2.3)*.75;tx=ux-uy*z;ty=uy+ux*z;break;}case 2:{let side=Math.sin(t*.9)>0?1:-1;tx=ux*.25-uy*side*.95;ty=uy*.25+ux*side*.95;break;}case 3:{let wave=Math.sin(t*3.1)*.45;tx=ux+wave;ty=uy-wave*.7;break;}case 4:{tx=ux*.65+Math.cos(t*1.7)*.35;ty=uy*.65+Math.sin(t*1.7)*.35;break;}}tx+=avoid.x;ty+=avoid.y;let n=Math.hypot(tx,ty)||1;tx/=n;ty/=n;const desired=Math.min(115,Math.max(58,d*.8)),accel=8;b.vx+=(tx*desired-b.vx)*Math.min(1,accel*dt);b.vy+=(ty*desired-b.vy)*Math.min(1,accel*dt);b.x+=b.vx*dt;b.y+=b.vy*dt;b.x=clamp(b.x,18,W-18);b.y=clamp(b.y,18,H-18);}
@@ -100,7 +100,7 @@ function makeShot(b,e){
  let amplitude=0;for(const p of pts){const t=((p.x-b.x)*dx+(p.y-b.y)*dy)/(d*d),off=Math.abs((p.x-(b.x+dx*t))*nx+(p.y-(b.y+dy*t))*ny);amplitude=Math.max(amplitude,off);}
  const forms=['A·sin(πt)','A·sin(2πt)','A·[0.48sin(πt)+0.42sin(3πt)]','A·[0.3sin(πt)+0.62sin(6πt)]','A·[0.55sin(2πt)+0.3sin(3πt)+0.16sin(6πt)]','A·[0.55sin(πt)+0.5sin(4πt)]','A·[0.45sin(2πt)+0.32sin(5πt)+0.18sin(7πt)]','A·[0.22sin(πt)+0.18sin(2πt)]'];
  const equation='P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+forms[style]+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
- shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style});
+ shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style});turnWaiting=true;
  b.shots++;b.cool=rand(1.1,2.3);
  say(b,'My turn. I’m calculating this attack with the equation: '+equation);
 }
@@ -130,10 +130,11 @@ function update(dt){
   shot.lastIndex=index;
  }
  shots=shots.filter(shot=>!shot.dead&&shot.age<shot.duration);
+ if(shots.length===0&&turnWaiting){nextTurnAt=elapsed+1;turnWaiting=false;}
  if(shots.length===0&&bots.length&&elapsed>=nextTurnAt){
   let chosen=null;
   for(let k=0;k<bots.length;k++){const i=(nextFireIndex+k)%bots.length,bot=bots[i];if(bot.hp>0&&bot.team===nextTeam){const enemy=nearestEnemy(bot);if(enemy){chosen={bot,enemy,index:i};break;}}}
-  if(chosen){makeShot(chosen.bot,chosen.enemy);nextFireIndex=(chosen.index+1)%bots.length;nextTeam=1-nextTeam;nextTurnAt=elapsed+1;}
+  if(chosen){makeShot(chosen.bot,chosen.enemy);nextFireIndex=(chosen.index+1)%bots.length;nextTeam=1-nextTeam;}
   else {nextTeam=1-nextTeam;nextTurnAt=elapsed+.1;}
  }
  if(bots.filter(b=>b.hp>0).length<2){/* Match end is silent; only the active turn speaker talks. */}
