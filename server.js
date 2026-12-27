@@ -79,6 +79,7 @@ const server = http.createServer(async (req, res) => {
         "Stay in character. React specifically to the situation; sound natural, distinct, and clever.",
         "Do not describe code or claim to control the game. Output exactly one short spoken line, at most 14 words.",
         "Avoid generic repeated phrases.",
+        "Never reply with raw numbers, coordinates, distances, scores, statistics, or IDs. Numerical details are context only. Always produce a natural spoken sentence.",
         "Character: " + name + ". Role: " + role + ". Personality: " + personality + ". Team: " + team + ".",
         "Current situation: " + context
       ].join("\n");
@@ -106,6 +107,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const text = extractText(result).replace(/^[\"']|[\"']$/g, "").slice(0, 180);
+      if (/^[0-9\\s.,:%+\\-]+$/.test(text)) text = "";
       if (!text) {
         const stepTypes = (Array.isArray(result.steps) ? result.steps : []).map(s => s?.type || "unknown");
         console.error("Gemini returned no text. Response status: " + String(result.status || "unknown") + "; steps: " + stepTypes.join(","));
