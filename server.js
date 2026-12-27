@@ -71,12 +71,14 @@ const server = http.createServer(async (req, res) => {
       const personality = String(data.personality || "creative strategist").slice(0, 80);
       const context = String(data.context || "Design a distinctive curved attack path.").slice(0, 400);
       const prompt = [
-        "You are the trajectory designer for a visually expressive math-bot arena.",
-        "Create a striking, deliberate, mathematically smooth 2D attack curve that begins exactly at the shooter and ends exactly at the target.",
-        "The role must strongly shape the geometry: Strategist = elegant layered controlled arcs; Duelist = bold decisive sweeping curves; Orbit = orbital loops and graceful S-curves; Trickster = surprising zigzags and asymmetric waves; Defender = compact protective curves; Pursuer = fast forward-driving waves.",
-        "Be creative and make the trajectory visually distinctive, but keep it continuous, smooth, and purposeful rather than noisy.",
-        "Return ONLY valid JSON with this exact schema: {\"coefficients\":[a,b,c,d],\"shape\":\"short label\"}. Each coefficient must be a number from -1 to 1. Do not include markdown.",
-        "Use four different harmonic coefficients; avoid making all four nearly equal. Context: " + context,
+        "You are an expert trajectory designer for a math-bot arena.",
+        "Design the actual complete route, not a formula preset. Imagine the line as a sequence of intentional waypoints between shooter and target.",
+        "Return 6 to 9 intermediate waypoints in order. Each waypoint is [u,v] in a local coordinate frame: u is progress from shooter (0) to target (1), v is sideways offset measured in fractions of shooter-target distance. u may range from -0.15 to 1.15 and v from -0.9 to 0.9.",
+        "You may deliberately move backward in u, cross the centerline, make several bends, form broad loops, weave, feint, or create asymmetric shapes. Make the route coherent and purposeful, not random noise. The first and last endpoints are supplied by the game and must not be included.",
+        "The role must strongly shape the geometry: Strategist = planned layered route with controlled feints; Duelist = bold committed sweeps; Orbit = orbital loops and graceful returns; Trickster = deceptive reversals and asymmetric crossings; Defender = compact guarded route with counter-bends; Pursuer = forward-driving route with committed changes of direction.",
+        "Think through the route as an attack plan: choose where it bends, why it bends, and how its shape expresses the role. Avoid simply making a single S-curve every time.",
+        "Return ONLY valid JSON: {\"waypoints\":[[u1,v1],[u2,v2],[u3,v3],[u4,v4],[u5,v5],[u6,v6]],\"shape\":\"short descriptive label\"}. Use numeric values only. Do not include markdown.",
+        "Context: " + context,
         "Role: " + role + ". Personality: " + personality + "."
       ].join("\n");
       const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -89,8 +91,12 @@ const server = http.createServer(async (req, res) => {
       if (!upstream.ok) return send(res, upstream.status === 429 ? 429 : 502, { error: result.error?.message || "Attack designer unavailable." });
       const raw = extractText(result).replace(/```json|\`\`\`/g, "").trim();
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed.coefficients) || parsed.coefficients.length !== 4 || !parsed.coefficients.every(Number.isFinite)) throw new Error("Invalid curve design");
-      return send(res, 200, { coefficients: parsed.coefficients.map(v => Math.max(-1, Math.min(1, v))), shape: String(parsed.shape || "AI-designed curve").slice(0, 32) });
+      if (!Array.isArray(parsed.waypoints) || parsed.waypoints.length < 4 || parsed.waypoints.length > 9) throw new Error("Invalid waypoint design");
+      const waypoints = parsed.waypoints.map(point => {
+        if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) throw new Error("Invalid waypoint");
+        return [Math.max(-0.15, Math.min(1.15, point[0])), Math.max(-0.9, Math.min(0.9, point[1]))];
+      });
+      return send(res, 200, { waypoints, shape: String(parsed.shape || "AI-designed route").slice(0, 32) });
     } catch (error) {
       console.error("AI attack design error:", error.message);
       return send(res, 502, { error: "AI curve design failed; using the local trajectory planner." });
