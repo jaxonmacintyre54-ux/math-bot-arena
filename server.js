@@ -61,6 +61,42 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
   }
 
+  if (req.method === "POST" && url.pathname === "/api/attack") {
+    const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+    if (!allowed(ip + ":attack")) return send(res, 429, { error: "Attack design limit reached. Use the built-in planner for this shot." });
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error: "Cloud AI is not configured." });
+    try {
+      const data = await readBody(req);
+      const role = String(data.role || "Tactician").slice(0, 40);
+      const personality = String(data.personality || "creative strategist").slice(0, 80);
+      const context = String(data.context || "Design a distinctive curved attack path.").slice(0, 400);
+      const prompt = [
+        "You are the trajectory designer for a visually expressive math-bot arena.",
+        "Create a striking, deliberate, mathematically smooth 2D attack curve that begins exactly at the shooter and ends exactly at the target.",
+        "The role must strongly shape the geometry: Strategist = elegant layered controlled arcs; Duelist = bold decisive sweeping curves; Orbit = orbital loops and graceful S-curves; Trickster = surprising zigzags and asymmetric waves; Defender = compact protective curves; Pursuer = fast forward-driving waves.",
+        "Be creative and make the trajectory visually distinctive, but keep it continuous, smooth, and purposeful rather than noisy.",
+        "Return ONLY valid JSON with this exact schema: {\"coefficients\":[a,b,c,d],\"shape\":\"short label\"}. Each coefficient must be a number from -1 to 1. Do not include markdown.",
+        "Use four different harmonic coefficients; avoid making all four nearly equal. Context: " + context,
+        "Role: " + role + ". Personality: " + personality + "."
+      ].join("\\n");
+      const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify({ model: MODEL, input: prompt, store: false, generation_config: { thinking_level: "low", max_output_tokens: 180 } }),
+        signal: AbortSignal.timeout(12000)
+      });
+      const result = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) return send(res, upstream.status === 429 ? 429 : 502, { error: result.error?.message || "Attack designer unavailable." });
+      const raw = extractText(result).replace(/```json|\`\`\`/g, "").trim();
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.coefficients) || parsed.coefficients.length !== 4 || !parsed.coefficients.every(Number.isFinite)) throw new Error("Invalid curve design");
+      return send(res, 200, { coefficients: parsed.coefficients.map(v => Math.max(-1, Math.min(1, v))), shape: String(parsed.shape || "AI-designed curve").slice(0, 32) });
+    } catch (error) {
+      console.error("AI attack design error:", error.message);
+      return send(res, 502, { error: "AI curve design failed; using the local trajectory planner." });
+    }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/chat") {
     const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
     if (!allowed(ip)) return send(res, 429, { error: "Too many requests. Try again in a minute." });
