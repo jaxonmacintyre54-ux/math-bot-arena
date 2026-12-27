@@ -36,6 +36,24 @@ async function readBody(req) {
   return JSON.parse(raw || "{}");
 }
 
+function extractText(result) {
+  // The SDK exposes output_text as a helper, but the raw REST response
+  // contains generated text inside model_output steps.
+  if (typeof result.output_text === "string" && result.output_text.trim()) {
+    return result.output_text.trim();
+  }
+  const parts = [];
+  for (const step of Array.isArray(result.steps) ? result.steps : []) {
+    if (step?.type !== "model_output" || !Array.isArray(step.content)) continue;
+    for (const item of step.content) {
+      if (item?.type === "text" && typeof item.text === "string" && item.text.trim()) {
+        parts.push(item.text.trim());
+      }
+    }
+  }
+  return parts.join("\n").trim();
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
 
@@ -75,7 +93,7 @@ const server = http.createServer(async (req, res) => {
           model: MODEL,
           input: prompt,
           store: false,
-          generation_config: { thinking_level: "low" }
+          generation_config: { thinking_level: "low", max_output_tokens: 80 }
         }),
         signal: AbortSignal.timeout(18_000)
       });
@@ -87,11 +105,16 @@ const server = http.createServer(async (req, res) => {
         return send(res, upstream.status === 429 ? 429 : 502, { error: message.slice(0, 240) });
       }
 
-      const text = String(result.output_text || "").trim().replace(/^["']|["']$/g, "").slice(0, 180);
-      if (!text) return send(res, 502, { error: "The AI returned an empty reply." });
+      const text = extractText(result).replace(/^[\"']|[\"']$/g, "").slice(0, 180);
+      if (!text) {
+        const stepTypes = (Array.isArray(result.steps) ? result.steps : []).map(s => s?.type || "unknown");
+        console.error("Gemini returned no text. Response status: " + String(result.status || "unknown") + "; steps: " + stepTypes.join(","));
+        return send(res, 502, { error: "Gemini responded, but its response contained no text. Status: " + String(result.status || "unknown") + "; steps: " + (stepTypes.join(",") || "none") });
+      }
       return send(res, 200, { text });
     } catch (error) {
       const message = error.message === "Request too large" ? error.message : "Cloud AI timed out or could not be reached.";
+      console.error("Cloud AI server error:", error.message);
       return send(res, 500, { error: message });
     }
   }
