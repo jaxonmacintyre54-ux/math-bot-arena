@@ -10,7 +10,7 @@
 <script>
 (()=>{
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),feed=document.getElementById('feed');
-let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null;
+let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null,cloudBotLastRequest=new Map();
 const colors=['#ef476f','#118ab2','#06a77d','#9b5de5','#f08c28','#536dfe','#c445b5','#52796f'];
 const names=['Nova','ZigZag','Orbit','Vector','Pulse','Drift','Prism','Echo','Comet','Mantis','Axiom','Quark'];
 const roles=['Strategist','Duelist','Orbit','Trickster','Defender','Pursuer'];
@@ -33,11 +33,12 @@ function pumpCloudQueue(){
 function say(b,msg){
  if(!chatOn)return;
  if(cloudAIEnabled){
+  const now=Date.now();
+  if(now-(cloudBotLastRequest.get(b.id)||0)<30000)return;
+  if(cloudQueue.some(x=>x.payload.id===b.id))return;
   const enemy=nearestEnemy(b);
   const payload={id:b.id,name:b.name,role:b.role,personality:["bold flanker","unpredictable feinter","patient orbiting tactician","creative angle-shifter","defensive counter-player"][b.personality],team:b.team===0?"blue":"red",context:msg+(enemy?"; nearest opponent "+enemy.name+" at "+Math.round(dist(b,enemy))+" units away":"")};
-  const existing=cloudQueue.findIndex(x=>x.payload.id===b.id);
-  if(existing>=0)cloudQueue[existing]={payload,fallback:msg};
-  else if(cloudQueue.length<6)cloudQueue.push({payload,fallback:msg});
+  if(cloudQueue.length<6){cloudBotLastRequest.set(b.id,now);cloudQueue.push({payload,fallback:msg});}
   pumpCloudQueue();
   return;
  }
