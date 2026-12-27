@@ -77,8 +77,9 @@ const server = http.createServer(async (req, res) => {
       const prompt = [
         "You write dialogue for one character in a competitive abstract math-bot arena.",
         "Stay in character. React specifically to the situation; sound natural, distinct, and clever.",
-        "Do not describe code or claim to control the game. Output exactly one short spoken line, at most 14 words.",
-        "Avoid generic repeated phrases.",
+        "Do not describe code or claim to control the game. Speak naturally in a conversational line of about 18 to 30 words.",
+        "If the context includes an opponent's recent line, answer that opponent directly: refer to what they said, challenge it, tease them, or explain your counter-plan. Do not ignore their message.",
+        "If there is no opponent line, make a specific comment about the current event. Avoid generic repeated phrases.",
         "Never reply with raw numbers, coordinates, distances, scores, statistics, or IDs. Numerical details are context only. Always produce a natural spoken sentence.",
         "Character: " + name + ". Role: " + role + ". Personality: " + personality + ". Team: " + team + ".",
         "Current situation: " + context
