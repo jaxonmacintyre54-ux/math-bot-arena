@@ -10,7 +10,7 @@
 <script>
 (()=>{
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),feed=document.getElementById('feed');
-let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0;
+let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null;
 const colors=['#ef476f','#118ab2','#06a77d','#9b5de5','#f08c28','#536dfe','#c445b5','#52796f'];
 const names=['Nova','ZigZag','Orbit','Vector','Pulse','Drift','Prism','Echo','Comet','Mantis','Axiom','Quark'];
 const roles=['Strategist','Duelist','Orbit','Trickster','Defender','Pursuer'];
@@ -20,7 +20,29 @@ function makeObstacles(){obstacles=[{x:W*.5,y:H*.48,r:Math.min(W,H)*.105},{x:W*.
 function surfaceRadius(o,a){let reduction=0;for(const d of dents){if(d.obstacle!==obstacles.indexOf(o))continue;let delta=Math.atan2(Math.sin(a-d.angle),Math.cos(a-d.angle));let influence=Math.exp(-.5*(delta/(d.width*.72))**2);reduction=Math.max(reduction,d.depth*influence);}return o.r-reduction;}
 function log(msg){const d=document.createElement('div');d.innerHTML=msg;feed.prepend(d);while(feed.children.length>35)feed.lastChild.remove();}
 function showBubble(b,msg){if(!b||!msg)return;b.bubble=msg;b.bubbleTime=3.4;const safe=String(msg).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));log('<b style="color:'+b.color+'">'+b.name+':</b> '+safe);}
-function say(b,msg){if(!chatOn)return;if(cloudAIEnabled&&!cloudBusy&&Date.now()-cloudLastRequest>1100){cloudBusy=true;cloudLastRequest=Date.now();const enemy=nearestEnemy(b);const payload={id:b.id,name:b.name,role:b.role,personality:["bold flanker","unpredictable feinter","patient orbiting tactician","creative angle-shifter","defensive counter-player"][b.personality],team:b.team===0?"blue":"red",context:msg+(enemy?"; nearest opponent "+enemy.name+" at "+Math.round(dist(b,enemy))+" units away":"")};fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}).then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||"Cloud AI request failed");const current=bots.find(x=>x.id===payload.id);if(current&&data.text)showBubble(current,data.text);}).catch(err=>{const current=bots.find(x=>x.id===payload.id);if(current)showBubble(current,msg);aiStatus.textContent="Cloud AI error";console.warn(err);}).finally(()=>{cloudBusy=false;});return;}showBubble(b,msg);}
+function pumpCloudQueue(){
+ if(!cloudAIEnabled||cloudBusy||!cloudQueue.length)return;
+ const wait=Math.max(0,6000-(Date.now()-cloudLastRequest));
+ if(wait>0){if(!cloudPumpTimer)cloudPumpTimer=setTimeout(()=>{cloudPumpTimer=null;pumpCloudQueue();},wait);return;}
+ const item=cloudQueue.shift();cloudBusy=true;cloudLastRequest=Date.now();
+ fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(item.payload)})
+ .then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||"Cloud AI request failed");const current=bots.find(x=>x.id===item.payload.id);if(current&&data.text)showBubble(current,data.text);})
+ .catch(err=>{const current=bots.find(x=>x.id===item.payload.id);if(current)showBubble(current,item.fallback);aiStatus.textContent="Cloud AI error";console.warn(err);})
+ .finally(()=>{cloudBusy=false;if(cloudAIEnabled&&cloudQueue.length)pumpCloudQueue();});
+}
+function say(b,msg){
+ if(!chatOn)return;
+ if(cloudAIEnabled){
+  const enemy=nearestEnemy(b);
+  const payload={id:b.id,name:b.name,role:b.role,personality:["bold flanker","unpredictable feinter","patient orbiting tactician","creative angle-shifter","defensive counter-player"][b.personality],team:b.team===0?"blue":"red",context:msg+(enemy?"; nearest opponent "+enemy.name+" at "+Math.round(dist(b,enemy))+" units away":"")};
+  const existing=cloudQueue.findIndex(x=>x.payload.id===b.id);
+  if(existing>=0)cloudQueue[existing]={payload,fallback:msg};
+  else if(cloudQueue.length<6)cloudQueue.push({payload,fallback:msg});
+  pumpCloudQueue();
+  return;
+ }
+ showBubble(b,msg);
+}
 function createBot(x,y,team){const id=++nextId;return{id,name:names[(id-1)%names.length],team,color:colors[(id-1)%colors.length],x:x??rand(45,W-45),y:y??rand(45,H-45),vx:rand(-1,1),vy:rand(-1,1),angle:rand(0,6.28),phase:rand(0,6.28),role:roles[(id-1)%roles.length],hp:100,age:rand(0,2),cool:rand(.2,1.8),bubble:'',bubbleTime:0,shots:0,personality:(id-1)%5,think:rand(.2,1)};}
 function reset(){bots=[];shots=[];dents=[];nextId=0;nextFireIndex=0;for(let i=0;i<6;i++)bots.push(createBot(W*(.17+(i%3)*.32),H*(i<3?.22:.76),i<3?0:1));log('<b>Arena:</b> New match started.');}
 function nearestEnemy(b){let list=bots.filter(o=>o.team!==b.team&&o.hp>0);list.sort((a,c)=>dist(b,a)-dist(b,c));return list[0]||null;}
