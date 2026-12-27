@@ -83,6 +83,7 @@ const server = http.createServer(async (req, res) => {
       const result = await upstream.json().catch(() => ({}));
       if (!upstream.ok) {
         const message = result.error?.message || "AI provider request failed";
+        console.error("Gemini API error " + upstream.status + ": " + message.slice(0, 240));
         return send(res, upstream.status === 429 ? 429 : 502, { error: message.slice(0, 240) });
       }
 
