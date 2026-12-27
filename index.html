@@ -51,7 +51,49 @@ function reset(){bots=[];shots=[];dents=[];nextId=0;nextFireIndex=0;for(let i=0;
 function nearestEnemy(b){let list=bots.filter(o=>o.team!==b.team&&o.hp>0);list.sort((a,c)=>dist(b,a)-dist(b,c));return list[0]||null;}
 function avoidVector(b){let ax=0,ay=0;for(const o of obstacles){let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1,min=o.r+30;if(d<min){let f=(min-d)/min;ax+=dx/d*f*2.8;ay+=dy/d*f*2.8;}}for(const o of bots){if(o===b)continue;let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;if(d<28){let f=(28-d)/28;ax+=dx/d*f*1.8;ay+=dy/d*f*1.8;}}let margin=35;if(b.x<margin)ax+=(margin-b.x)/margin*2;if(b.x>W-margin)ax-=(b.x-(W-margin))/margin*2;if(b.y<margin)ay+=(margin-b.y)/margin*2;if(b.y>H-margin)ay-=(b.y-(H-margin))/margin*2;return{x:ax,y:ay};}
 function planMove(b,e,dt){const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,avoid=avoidVector(b);let tx=ux,ty=uy;const t=b.age+b.phase;switch(b.personality){case 0:{let side=Math.sin(t*1.5)>.25?1:-1;tx=ux*.75-uy*side*.65;ty=uy*.75+ux*side*.65;break;}case 1:{let z=Math.sin(t*2.3)*.75;tx=ux-uy*z;ty=uy+ux*z;break;}case 2:{let side=Math.sin(t*.9)>0?1:-1;tx=ux*.25-uy*side*.95;ty=uy*.25+ux*side*.95;break;}case 3:{let wave=Math.sin(t*3.1)*.45;tx=ux+wave;ty=uy-wave*.7;break;}case 4:{tx=ux*.65+Math.cos(t*1.7)*.35;ty=uy*.65+Math.sin(t*1.7)*.35;break;}}tx+=avoid.x;ty+=avoid.y;let n=Math.hypot(tx,ty)||1;tx/=n;ty/=n;const desired=Math.min(115,Math.max(58,d*.8)),accel=8;b.vx+=(tx*desired-b.vx)*Math.min(1,accel*dt);b.vy+=(ty*desired-b.vy)*Math.min(1,accel*dt);b.x+=b.vx*dt;b.y+=b.vy*dt;b.x=clamp(b.x,18,W-18);b.y=clamp(b.y,18,H-18);}
-function makeShot(b,e){let dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,nx=-uy,ny=ux;let bend=(Math.sin(b.phase+b.age*1.7)*.3)+(b.personality-2)*.12;let pts=[];for(let i=0;i<=45;i++){let t=i/45,curve=Math.sin(Math.PI*t)*bend*d*.55;pts.push({x:b.x+dx*t+nx*curve,y:b.y+dy*t+ny*curve});}shots.push({pts,team:b.team,color:b.color,age:0,owner:b.id});b.shots++;b.cool=rand(1.1,2.3);say(b,['I mapped a curved route around the obstacle.','Changing the angle. Let’s see you counter this.','Predictable movement. I’m adjusting my trajectory.','Testing a new path instead of repeating the last one.','I found an opening. Moving in.'][Math.floor(rand(0,5))]);}
+function generateAttackPath(b,e){
+ const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
+ const style=(b.personality+Math.floor(b.shots/2))%5,phase=b.phase+b.shots*1.731;
+ const amplitudes=[.18,.34,.52,.72,1.0,1.3,1.65],frequencies=[1,1,2,2,3,3,4];
+ let best=null,bestScore=Infinity;
+ // The planner creates many candidate geometries, tests every segment against the arena,
+ // then selects the clearest low-cost path. Each bot's style biases its geometry.
+ for(let side of [-1,1])for(let k=0;k<amplitudes.length;k++){
+  const amp=amplitudes[k]*d, freq=frequencies[(k+style)%frequencies.length];
+  const pts=[],steps=64;
+  for(let i=0;i<=steps;i++){
+   const t=i/steps, envelope=Math.pow(Math.sin(Math.PI*t),.82);
+   let wave=0;
+   if(style===0)wave=Math.sin(Math.PI*t)*.16;
+   else if(style===1)wave=Math.sin(Math.PI*t*2)*.22;
+   else if(style===2)wave=Math.sin(Math.PI*t*3)*.15;
+   else if(style===3)wave=(t<.5?1:-1)*.16*Math.sin(Math.PI*t);
+   else wave=Math.sin(Math.PI*t*4)*.11;
+   let curve=side*amp*envelope + wave*d*Math.sin(phase);
+   if(style===4)curve+=side*amp*.22*Math.sin(Math.PI*t*2);
+   pts.push({x:b.x+dx*t+nx*curve,y:b.y+dy*t+ny*curve});
+  }
+  let collisions=0,wallPenalty=0,length=0,minClear=1e9;
+  for(let i=1;i<pts.length;i++){
+   const p=pts[i],q=pts[i-1];length+=Math.hypot(p.x-q.x,p.y-q.y);
+   if(p.x<8||p.x>W-8||p.y<8||p.y>H-8)wallPenalty+=1800;
+   for(const o of obstacles){
+    const vx=p.x-o.x,vy=p.y-o.y,rr=Math.hypot(vx,vy),a=Math.atan2(vy,vx),clear=rr-surfaceRadius(o,a)-5;
+    minClear=Math.min(minClear,clear);
+    if(clear<0)collisions+=1+Math.min(5,-clear/8);
+   }
+  }
+  const score=collisions*100000+wallPenalty+length+Math.abs(amp)*.018+(minClear>0&&minClear<18?(18-minClear)*2:0);
+  if(score<bestScore){bestScore=score;best=pts;}
+ }
+ return best||[{x:b.x,y:b.y},{x:e.x,y:e.y}];
+}
+function makeShot(b,e){
+ const pts=generateAttackPath(b,e);
+ shots.push({pts,team:b.team,color:b.color,age:0,owner:b.id,style:(b.personality+Math.floor(b.shots/2))%5});
+ b.shots++;b.cool=rand(1.1,2.3);
+ say(b,['I generated a new route and checked it against the arena.','Changing the geometry; this angle should be harder to read.','I built a different curve around your cover.','This path is mine. Let’s see how you handle the shape.','I recalculated the route and found another opening.'][Math.floor(rand(0,5))]);
+}
 function dialogue(b,e){if(!chatOn||b.bubbleTime>1.5)return;/* Generic range chatter disabled; speak on meaningful events or direct replies. */}
 function update(dt){elapsed+=dt;for(const b of bots){if(b.hp<=0)continue;b.age+=dt;b.cool-=dt;b.bubbleTime=Math.max(0,b.bubbleTime-dt);let e=nearestEnemy(b);if(!e)continue;dialogue(b,e);}for(const s of shots){s.age+=dt;let p=s.pts[Math.min(s.pts.length-1,Math.floor(s.age*32))];if(!p)continue;let hitObstacle=false;for(let oi=0;oi<obstacles.length;oi++){const o=obstacles[oi],dx=p.x-o.x,dy=p.y-o.y,a=Math.atan2(dy,dx),rad=Math.hypot(dx,dy),surface=surfaceRadius(o,a);if(rad<=surface+2){dents.push({obstacle:oi,angle:a,depth:Math.min(25,o.r*.34),width:.24});s.age=99;hitObstacle=true;break;}}if(hitObstacle)continue;let target=bots.find(b=>b.id!==s.owner&&b.team!==s.team&&b.hp>0);if(target&&Math.hypot(p.x-target.x,p.y-target.y)<18){target.hp=Math.max(0,target.hp-16);s.age=99;let owner=bots.find(b=>b.id===s.owner);if(owner&&Math.random()<.55)say(owner,'Hit confirmed. Updating my next move.');if(target.hp===0)say(target,'Good round. You got that one.');}}shots=shots.filter(s=>s.age<1.5);if(shots.length===0&&bots.length){for(let k=0;k<bots.length;k++){const i=(nextFireIndex+k)%bots.length,b=bots[i];if(b.hp<=0||b.cool>0)continue;const e=nearestEnemy(b);if(e){makeShot(b,e);nextFireIndex=(i+1)%bots.length;break;}}}if(bots.filter(b=>b.hp>0).length<2){if(elapsed>8)say(bots[0],'That was a good match. Resetting the arena soon.');}}
 function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#f9fbff';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#e4ebf2';ctx.lineWidth=1;for(let x=0;x<W;x+=28){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}for(let y=0;y<H;y+=28){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}ctx.strokeStyle='#b7c7d6';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.moveTo(0,H/2);ctx.lineTo(W,H/2);ctx.stroke();for(let oi=0;oi<obstacles.length;oi++){const o=obstacles[oi];ctx.beginPath();for(let j=0;j<=180;j++){const a=j/180*Math.PI*2,r=surfaceRadius(o,a),x=o.x+Math.cos(a)*r,y=o.y+Math.sin(a)*r;if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.closePath();ctx.fillStyle='#18202c';ctx.fill();ctx.strokeStyle='#40536a';ctx.lineWidth=3;ctx.stroke();for(const dent of dents.filter(d=>d.obstacle===oi)){const a=dent.angle,r=o.r-dent.depth*.48,x=o.x+Math.cos(a)*r,y=o.y+Math.sin(a)*r;ctx.beginPath();ctx.arc(x,y,Math.max(3,dent.depth*.24),0,Math.PI*2);ctx.fillStyle='#0c111a';ctx.fill();ctx.beginPath();ctx.arc(x-dent.depth*.13,y-dent.depth*.13,Math.max(2,dent.depth*.13),0,Math.PI*2);ctx.fillStyle='#354253';ctx.fill();}}for(const s of shots){let n=Math.min(s.pts.length,Math.floor(s.age*32)+1);if(n<2)continue;ctx.beginPath();ctx.moveTo(s.pts[0].x,s.pts[0].y);for(let i=1;i<n;i++)ctx.lineTo(s.pts[i].x,s.pts[i].y);ctx.strokeStyle=s.color;ctx.globalAlpha=.85;ctx.lineWidth=3;ctx.stroke();ctx.globalAlpha=1;}for(const b of bots){if(b.hp<=0)continue;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.atan2(b.vy,b.vx));ctx.beginPath();ctx.arc(0,0,12,0,Math.PI*2);ctx.fillStyle=b.color;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke();ctx.beginPath();ctx.moveTo(4,-4);ctx.lineTo(10,0);ctx.lineTo(4,4);ctx.fillStyle='#fff';ctx.fill();ctx.restore();ctx.fillStyle='#172536';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(b.name+' · '+Math.ceil(b.hp),b.x,b.y+27);ctx.fillStyle='#dce8f0';ctx.fillRect(b.x-16,b.y+31,32,4);ctx.fillStyle=b.color;ctx.fillRect(b.x-16,b.y+31,32*b.hp/100,4);if(b.bubbleTime>0){let words=b.bubble.split(/\s+/),lines=[""];for(const word of words){let last=lines.length-1,test=lines[last]?lines[last]+" "+word:word;if(ctx.measureText(test).width>250&&lines[last])lines.push(word);else lines[last]=test;if(lines.length===2&&ctx.measureText(lines[1]).width>250){lines[1]=lines[1].slice(0,Math.max(0,lines[1].length-1))+"…";break;}}if(lines.length>2)lines=lines.slice(0,2);ctx.font="11px Arial";let bw=Math.min(280,Math.max(90,...lines.map(t=>ctx.measureText(t).width+16))),bh=lines.length===2?36:24,bx=clamp(b.x-bw/2,3,W-bw-3),by=Math.max(4,b.y-53-bh+24);ctx.fillStyle="#fff";ctx.strokeStyle=b.color;ctx.lineWidth=1.5;roundRect(bx,by,bw,bh,7);ctx.fill();ctx.stroke();ctx.fillStyle="#152638";ctx.textAlign="center";ctx.textBaseline="middle";lines.forEach((line,i)=>ctx.fillText(line,bx+bw/2,by+(i+.5)*bh/lines.length));ctx.textBaseline="alphabetic";}}document.getElementById('stats').textContent='Stationary bots: '+bots.filter(b=>b.hp>0).length+'/'+bots.length+'  •  Projectiles: '+shots.length+'  •  '+elapsed.toFixed(1)+'s';}
