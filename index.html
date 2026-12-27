@@ -10,7 +10,7 @@
 <script>
 (()=>{
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),feed=document.getElementById('feed');
-let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,nextTeam=0,nextTurnAt=0,turnWaiting=false,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null,cloudBotLastRequest=new Map();
+let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,nextTeam=0,nextTurnAt=0,turnWaiting=false,designingShot=false,chatOn=true,obstacles=[],dents=[],cloudAIEnabled=false,cloudBusy=false,cloudLastRequest=0,cloudQueue=[],cloudPumpTimer=null,cloudBotLastRequest=new Map();
 const colors=['#ef476f','#118ab2','#06a77d','#9b5de5','#f08c28','#536dfe','#c445b5','#52796f'];
 const names=['Nova','ZigZag','Orbit','Vector','Pulse','Drift','Prism','Echo','Comet','Mantis','Axiom','Quark'];
 const roles=['Strategist','Duelist','Orbit','Trickster','Defender','Pursuer'];
@@ -21,7 +21,8 @@ function surfaceRadius(o,a){let reduction=0;for(const d of dents){if(d.obstacle!
 function log(msg){const d=document.createElement('div');d.innerHTML=msg;feed.append(d);while(feed.children.length>80)feed.firstChild.remove();feed.scrollTop=feed.scrollHeight;}
 function logTyped(name,msg,color='#fff'){const d=document.createElement('div'),b=document.createElement('b'),span=document.createElement('span');b.textContent=name+': ';b.style.color=color;span.style.whiteSpace='pre-wrap';d.append(b,span);feed.append(d);while(feed.children.length>80)feed.firstChild.remove();feed.scrollTop=feed.scrollHeight;const value=String(msg).replace(/\\n/g,'\n');let i=0;const timer=setInterval(()=>{span.textContent=value.slice(0,++i);feed.scrollTop=feed.scrollHeight;if(i>=value.length)clearInterval(timer);},9);}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
-function showBubble(b,msg){if(!b||!msg)return;b.bubble=msg;b.lastSpoken=msg;b.bubbleTime=Math.max(5.2,String(msg).length*.018);logTyped(b.name,msg,b.color);}
+function showBubble(b,msg){if(!b||!msg)return;b.bubble=msg;b.lastSpoken=msg;b.bubbleTime=3.6;logTyped(b.name,msg,b.color);}
+function clearShotBubble(shot){const speaker=bots.find(bot=>bot.id===shot.owner);if(speaker){speaker.bubble='';speaker.bubbleTime=0;}}
 function pumpCloudQueue(){
  if(!cloudAIEnabled||cloudBusy||!cloudQueue.length)return;
  const wait=Math.max(0,1000-(Date.now()-cloudLastRequest));
@@ -51,7 +52,7 @@ function reset(){bots=[];shots=[];dents=[];nextId=0;nextFireIndex=0;nextTeam=0;n
 function nearestEnemy(b){let list=bots.filter(o=>o.team!==b.team&&o.hp>0);list.sort((a,c)=>dist(b,a)-dist(b,c));return list[0]||null;}
 function avoidVector(b){let ax=0,ay=0;for(const o of obstacles){let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1,min=o.r+30;if(d<min){let f=(min-d)/min;ax+=dx/d*f*2.8;ay+=dy/d*f*2.8;}}for(const o of bots){if(o===b)continue;let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;if(d<28){let f=(28-d)/28;ax+=dx/d*f*1.8;ay+=dy/d*f*1.8;}}let margin=35;if(b.x<margin)ax+=(margin-b.x)/margin*2;if(b.x>W-margin)ax-=(b.x-(W-margin))/margin*2;if(b.y<margin)ay+=(margin-b.y)/margin*2;if(b.y>H-margin)ay-=(b.y-(H-margin))/margin*2;return{x:ax,y:ay};}
 function planMove(b,e,dt){const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,avoid=avoidVector(b);let tx=ux,ty=uy;const t=b.age+b.phase;switch(b.personality){case 0:{let side=Math.sin(t*1.5)>.25?1:-1;tx=ux*.75-uy*side*.65;ty=uy*.75+ux*side*.65;break;}case 1:{let z=Math.sin(t*2.3)*.75;tx=ux-uy*z;ty=uy+ux*z;break;}case 2:{let side=Math.sin(t*.9)>0?1:-1;tx=ux*.25-uy*side*.95;ty=uy*.25+ux*side*.95;break;}case 3:{let wave=Math.sin(t*3.1)*.45;tx=ux+wave;ty=uy-wave*.7;break;}case 4:{tx=ux*.65+Math.cos(t*1.7)*.35;ty=uy*.65+Math.sin(t*1.7)*.35;break;}}tx+=avoid.x;ty+=avoid.y;let n=Math.hypot(tx,ty)||1;tx/=n;ty/=n;const desired=Math.min(115,Math.max(58,d*.8)),accel=8;b.vx+=(tx*desired-b.vx)*Math.min(1,accel*dt);b.vy+=(ty*desired-b.vy)*Math.min(1,accel*dt);b.x+=b.vx*dt;b.y+=b.vy*dt;b.x=clamp(b.x,18,W-18);b.y=clamp(b.y,18,H-18);}
-function generateAttackPath(b,e){
+function generateAttackPath(b,e,aiCoefficients=null){
  const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
  const style=(b.personality*3+b.shots)%8,phase=b.phase+b.shots*1.731;
  const amplitudes=[.12,.22,.34,.48,.64,.82,1.02,1.25,1.5],steps=112;
@@ -64,7 +65,8 @@ function generateAttackPath(b,e){
    const t=i/steps,env=Math.pow(Math.sin(Math.PI*t),.8);
    const a=Math.sin(Math.PI*t),bump=Math.sin(2*Math.PI*t),triple=Math.sin(3*Math.PI*t),fast=Math.sin(6*Math.PI*t);
    let curve=0;
-   switch(style){
+   if(aiCoefficients){const [a1,a2,a3,a4]=aiCoefficients;curve=side*amp*(a1*Math.sin(Math.PI*t)+a2*Math.sin(2*Math.PI*t)+a3*Math.sin(3*Math.PI*t)+a4*Math.sin(5*Math.PI*t))*.72;}
+   else switch(style){
     case 0: curve=side*amp*a*.72; break;                         // clean sweeping arc
     case 1: curve=side*amp*bump*.78; break;                      // S curve
     case 2: curve=side*amp*(a*.48+triple*.42); break;             // layered wave
@@ -95,18 +97,28 @@ function generateAttackPath(b,e){
  return best||[{x:b.x,y:b.y},{x:e.x,y:e.y}];
 }
 
-function makeShot(b,e){
- const pts=generateAttackPath(b,e),distance=Math.hypot(e.x-b.x,e.y-b.y),duration=clamp(distance/260,.7,2.4);
+async function makeShot(b,e){
+ designingShot=true;turnWaiting=true;
+ let aiCoefficients=null,shapeLabel='';
+ if(cloudAIEnabled){
+  try{
+   const response=await fetch('/api/attack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.id,name:b.name,role:b.role,personality:['bold flanker','unpredictable feinter','patient orbiting tactician','creative angle-shifter','defensive counter-player'][b.personality],context:'Create a beautiful, memorable attack line for this target and this bot role.'}),signal:AbortSignal.timeout(13000)});
+   if(!response.ok)throw new Error('AI trajectory service unavailable');
+   const design=await response.json();if(Array.isArray(design.coefficients)&&design.coefficients.length===4){aiCoefficients=design.coefficients;shapeLabel=design.shape||'AI-designed';}
+  }catch(error){aiCoefficients=null;console.warn('Using local curve planner:',error.message);}
+ }
+ const pts=generateAttackPath(b,e,aiCoefficients),distance=Math.hypot(e.x-b.x,e.y-b.y),duration=clamp(distance/260,.7,2.4);
+ designingShot=false;
  const style=(b.personality*3+b.shots)%8,dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
  let amplitude=0;for(const p of pts){const t=((p.x-b.x)*dx+(p.y-b.y)*dy)/(d*d),off=Math.abs((p.x-(b.x+dx*t))*nx+(p.y-(b.y+dy*t))*ny);amplitude=Math.max(amplitude,off);}
  const forms=['A·sin(πt)','A·sin(2πt)','A·[0.48sin(πt)+0.42sin(3πt)]','A·[0.3sin(πt)+0.62sin(6πt)]','A·[0.55sin(2πt)+0.3sin(3πt)+0.16sin(6πt)]','A·[0.55sin(πt)+0.5sin(4πt)]','A·[0.45sin(2πt)+0.32sin(5πt)+0.18sin(7πt)]','A·[0.22sin(πt)+0.18sin(2πt)]'];
  const equation='P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+forms[style]+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
- shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style});turnWaiting=true;
+ shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style,shapeLabel});
  b.shots++;b.cool=rand(1.1,2.3);
  const reaction=b.pendingReaction||'';b.pendingReaction='';
- const spoken=(reaction?reaction+'\\n':'')+'Equation: '+equation;
- if(cloudAIEnabled){queueCloudLine(b,'Speak once for your turn. Briefly describe your strategy and explicitly say this exact equation aloud: '+equation+(reaction?' Also react to the previous hit: '+reaction:''),false);const queued=cloudQueue.find(item=>item.payload.id===b.id);if(queued){queued.equation=equation;queued.fallback=spoken;}}
- else showBubble(b,spoken);
+ const spoken=(reaction?reaction+'\\n':'')+(shapeLabel?'AI trajectory: '+shapeLabel+'\\n':'')+'Equation: '+equation;
+ if(cloudAIEnabled&&chatOn){const queuedBefore=cloudQueue.length;queueCloudLine(b,'You are taking your turn and MUST speak now. Describe the actual line you designed in a vivid, creative way that fits your role ('+b.role+'). Be imaginative, specific, and avoid generic filler. State this exact equation: '+equation+(shapeLabel?' The designed shape is '+shapeLabel+'.':'' )+(reaction?' React to the previous hit: '+reaction:''),false);const queued=cloudQueue.find(item=>item.payload.id===b.id);if(queued){queued.equation=equation;queued.fallback=spoken;}else if(cloudQueue.length===queuedBefore)showBubble(b,spoken);}
+ else if(chatOn)showBubble(b,spoken);
 }
 function dialogue(b,e){if(!chatOn||b.bubbleTime>1.5)return;/* Generic range chatter disabled; speak on meaningful events or direct replies. */}
 function update(dt){
@@ -121,11 +133,12 @@ function update(dt){
    const p=shot.pts[i];
    for(let oi=0;oi<obstacles.length;oi++){
     const o=obstacles[oi],dx=p.x-o.x,dy=p.y-o.y,a=Math.atan2(dy,dx),rad=Math.hypot(dx,dy),surface=surfaceRadius(o,a);
-    if(rad<=surface+2){dents.push({obstacle:oi,angle:a,depth:Math.min(25,o.r*.34),width:.24});shot.dead=true;stopped=true;break;}
+    if(rad<=surface+2){dents.push({obstacle:oi,angle:a,depth:Math.min(25,o.r*.34),width:.24});shot.dead=true;stopped=true;clearShotBubble(shot);break;}
    }
    if(stopped)break;
    const target=bots.find(bot=>bot.id!==shot.owner&&bot.team!==shot.team&&bot.hp>0&&Math.hypot(p.x-bot.x,p.y-bot.y)<20);
    if(target){
+    clearShotBubble(shot);
     const wasAlive=target.hp>0;target.hp=Math.max(0,target.hp-16);shot.dead=true;stopped=true;
     target.pendingReaction='Your opponent’s line hit me. I’m adjusting my next attack.';
     const owner=bots.find(bot=>bot.id===shot.owner);
@@ -136,8 +149,8 @@ function update(dt){
   shot.lastIndex=index;
  }
  shots=shots.filter(shot=>!shot.dead&&shot.age<shot.duration);
- if(shots.length===0&&turnWaiting){nextTurnAt=elapsed+1;turnWaiting=false;}
- if(shots.length===0&&bots.length&&elapsed>=nextTurnAt){
+ if(shots.length===0&&turnWaiting&&!designingShot){nextTurnAt=elapsed+1;turnWaiting=false;}
+ if(shots.length===0&&!designingShot&&!turnWaiting&&bots.length&&elapsed>=nextTurnAt){
   let chosen=null;
   for(let k=0;k<bots.length;k++){const i=(nextFireIndex+k)%bots.length,bot=bots[i];if(bot.hp>0&&bot.team===nextTeam){const enemy=nearestEnemy(bot);if(enemy){chosen={bot,enemy,index:i};break;}}}
   if(chosen){makeShot(chosen.bot,chosen.enemy);nextFireIndex=(chosen.index+1)%bots.length;nextTeam=1-nextTeam;}
