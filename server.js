@@ -108,7 +108,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const rawText = extractText(result).replace(/^[\"']|[\"']$/g, "").slice(0, 300);
-      const text = /^[0-9\\s.,:%+\\-]+$/.test(rawText) ? "" : rawText;
+      const text = /^[0-9\s.,:%+-]+$/.test(rawText) ? "" : rawText;
       if (!text) {
         const stepTypes = (Array.isArray(result.steps) ? result.steps : []).map(s => s?.type || "unknown");
         console.error("Gemini returned no text. Response status: " + String(result.status || "unknown") + "; steps: " + stepTypes.join(","));
