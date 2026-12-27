@@ -1,0 +1,12 @@
+{
+  "name": "math-bot-arena-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Math Bot Arena with server-side cloud AI dialogue",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
