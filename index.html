@@ -20,14 +20,14 @@ function makeObstacles(){obstacles=[{x:W*.5,y:H*.48,r:Math.min(W,H)*.105},{x:W*.
 function surfaceRadius(o,a){let reduction=0;for(const d of dents){if(d.obstacle!==obstacles.indexOf(o))continue;let delta=Math.atan2(Math.sin(a-d.angle),Math.cos(a-d.angle));let influence=Math.exp(-.5*(delta/(d.width*.72))**2);reduction=Math.max(reduction,d.depth*influence);}return o.r-reduction;}
 function log(msg){const d=document.createElement('div');d.innerHTML=msg;feed.prepend(d);while(feed.children.length>35)feed.lastChild.remove();}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
-function showBubble(b,msg){if(!b||!msg)return;b.bubble=msg;b.lastSpoken=msg;b.bubbleTime=5.2;const safe=escapeHTML(msg);log('<b style="color:'+b.color+'">'+escapeHTML(b.name)+':</b> '+safe);}
+function showBubble(b,msg){if(!b||!msg)return;b.bubble=msg;b.lastSpoken=msg;b.bubbleTime=5.2;const safe=escapeHTML(msg).replace(/\\n/g,'<br>');log('<b style="color:'+b.color+'">'+escapeHTML(b.name)+':</b> '+safe);}
 function pumpCloudQueue(){
  if(!cloudAIEnabled||cloudBusy||!cloudQueue.length)return;
  const wait=Math.max(0,1000-(Date.now()-cloudLastRequest));
  if(wait>0){if(!cloudPumpTimer)cloudPumpTimer=setTimeout(()=>{cloudPumpTimer=null;pumpCloudQueue();},wait);return;}
  const item=cloudQueue.shift();cloudBusy=true;cloudLastRequest=Date.now();
  fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(item.payload)})
- .then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||("HTTP "+r.status+" "+r.statusText));const current=bots.find(x=>x.id===item.payload.id);if(current&&data.text){showBubble(current,data.text);/* One speaker per turn: no automatic opponent replies. */}})
+ .then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||("HTTP "+r.status+" "+r.statusText));const current=bots.find(x=>x.id===item.payload.id);if(current&&data.text){showBubble(current,item.equation?data.text+'\\nEquation: '+item.equation:data.text);/* One speaker per turn: no automatic opponent replies. */}})
  .catch(err=>{const detail=String(err&&err.message||err).slice(0,220);const current=bots.find(x=>x.id===item.payload.id);if(current)showBubble(current,item.fallback);aiStatus.textContent="AI error: "+detail.slice(0,90);log('<b>Cloud AI error:</b> '+escapeHTML(detail));console.warn("Cloud AI request failed:",err);})
  .finally(()=>{cloudBusy=false;if(cloudAIEnabled&&cloudQueue.length)pumpCloudQueue();});
 }
@@ -37,7 +37,7 @@ function queueCloudLine(b,context,isReply){
  if(cloudQueue.some(x=>x.payload.id===b.id))return;
  const enemy=nearestEnemy(b);
  const payload={id:b.id,name:b.name,role:b.role,personality:["bold flanker","unpredictable feinter","patient orbiting tactician","creative angle-shifter","defensive counter-player"][b.personality],team:b.team===0?"blue":"red",context:String(context)+(enemy?"; opponent: "+enemy.name:"")};
- if(cloudQueue.length<6){cloudBotLastRequest.set(b.id,now);cloudQueue.push({payload,fallback:String(context).slice(0,120),isReply:!!isReply});}
+ if(cloudQueue.length<6){cloudBotLastRequest.set(b.id,now);cloudQueue.push({payload,fallback:String(context).slice(0,120),isReply:!!isReply,equation:""});}
  pumpCloudQueue();
 }
 function say(b,msg){
@@ -102,7 +102,10 @@ function makeShot(b,e){
  const equation='P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+forms[style]+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
  shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style});turnWaiting=true;
  b.shots++;b.cool=rand(1.1,2.3);
- say(b,'My turn. I’m calculating this attack with the equation: '+equation);
+ const reaction=b.pendingReaction||'';b.pendingReaction='';
+ const spoken=(reaction?reaction+'\\n':'')+'Equation: '+equation;
+ if(cloudAIEnabled){queueCloudLine(b,'Speak once for your turn. Briefly describe your strategy and explicitly say this exact equation aloud: '+equation+(reaction?' Also react to the previous hit: '+reaction:''),false);const queued=cloudQueue.find(item=>item.payload.id===b.id);if(queued){queued.equation=equation;queued.fallback=spoken;}}
+ else showBubble(b,spoken);
 }
 function dialogue(b,e){if(!chatOn||b.bubbleTime>1.5)return;/* Generic range chatter disabled; speak on meaningful events or direct replies. */}
 function update(dt){
@@ -123,6 +126,7 @@ function update(dt){
    const target=bots.find(bot=>bot.id!==shot.owner&&bot.team!==shot.team&&bot.hp>0&&Math.hypot(p.x-bot.x,p.y-bot.y)<20);
    if(target){
     target.hp=Math.max(0,target.hp-16);shot.dead=true;stopped=true;
+    target.pendingReaction='Your opponent’s line hit me. I’m adjusting my next attack.';
     const owner=bots.find(bot=>bot.id===shot.owner);
     
    }
