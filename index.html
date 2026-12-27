@@ -52,46 +52,31 @@ function reset(){bots=[];shots=[];dents=[];nextId=0;nextFireIndex=0;nextTeam=0;n
 function nearestEnemy(b){let list=bots.filter(o=>o.team!==b.team&&o.hp>0);list.sort((a,c)=>dist(b,a)-dist(b,c));return list[0]||null;}
 function avoidVector(b){let ax=0,ay=0;for(const o of obstacles){let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1,min=o.r+30;if(d<min){let f=(min-d)/min;ax+=dx/d*f*2.8;ay+=dy/d*f*2.8;}}for(const o of bots){if(o===b)continue;let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;if(d<28){let f=(28-d)/28;ax+=dx/d*f*1.8;ay+=dy/d*f*1.8;}}let margin=35;if(b.x<margin)ax+=(margin-b.x)/margin*2;if(b.x>W-margin)ax-=(b.x-(W-margin))/margin*2;if(b.y<margin)ay+=(margin-b.y)/margin*2;if(b.y>H-margin)ay-=(b.y-(H-margin))/margin*2;return{x:ax,y:ay};}
 function planMove(b,e,dt){const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,avoid=avoidVector(b);let tx=ux,ty=uy;const t=b.age+b.phase;switch(b.personality){case 0:{let side=Math.sin(t*1.5)>.25?1:-1;tx=ux*.75-uy*side*.65;ty=uy*.75+ux*side*.65;break;}case 1:{let z=Math.sin(t*2.3)*.75;tx=ux-uy*z;ty=uy+ux*z;break;}case 2:{let side=Math.sin(t*.9)>0?1:-1;tx=ux*.25-uy*side*.95;ty=uy*.25+ux*side*.95;break;}case 3:{let wave=Math.sin(t*3.1)*.45;tx=ux+wave;ty=uy-wave*.7;break;}case 4:{tx=ux*.65+Math.cos(t*1.7)*.35;ty=uy*.65+Math.sin(t*1.7)*.35;break;}}tx+=avoid.x;ty+=avoid.y;let n=Math.hypot(tx,ty)||1;tx/=n;ty/=n;const desired=Math.min(115,Math.max(58,d*.8)),accel=8;b.vx+=(tx*desired-b.vx)*Math.min(1,accel*dt);b.vy+=(ty*desired-b.vy)*Math.min(1,accel*dt);b.x+=b.vx*dt;b.y+=b.vy*dt;b.x=clamp(b.x,18,W-18);b.y=clamp(b.y,18,H-18);}
-function generateAttackPath(b,e,aiCoefficients=null){
+function generateAttackPath(b,e,aiDesign=null){
  const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
  const style=(b.personality*3+b.shots)%8,phase=b.phase+b.shots*1.731;
- const amplitudes=[.12,.22,.34,.48,.64,.82,1.02,1.25,1.5],steps=112;
+ const amplitudes=aiDesign?.waypoints?[.72,1,1.28]:[.12,.22,.34,.48,.64,.82,1.02,1.25,1.5],steps=144;
  let best=null,bestScore=Infinity;
- // Each style composes a different family of curves; the planner checks each
- // candidate against obstacles and arena edges before choosing a route.
  for(let side of [-1,1])for(let k=0;k<amplitudes.length;k++){
-  const amp=amplitudes[k]*d,pts=[];
+  const amp=amplitudes[k],pts=[];
+  const controls=aiDesign?.waypoints?[{x:0,y:0},...aiDesign.waypoints.map(p=>({x:p[0],y:p[1]*side*amp})),{x:1,y:0}]:null;
   for(let i=0;i<=steps;i++){
-   const t=i/steps,env=Math.pow(Math.sin(Math.PI*t),.8);
-   const a=Math.sin(Math.PI*t),bump=Math.sin(2*Math.PI*t),triple=Math.sin(3*Math.PI*t),fast=Math.sin(6*Math.PI*t);
-   let curve=0;
-   if(aiCoefficients){const [a1,a2,a3,a4]=aiCoefficients;curve=side*amp*(a1*Math.sin(Math.PI*t)+a2*Math.sin(2*Math.PI*t)+a3*Math.sin(3*Math.PI*t)+a4*Math.sin(5*Math.PI*t))*.72;}
-   else switch(style){
-    case 0: curve=side*amp*a*.72; break;                         // clean sweeping arc
-    case 1: curve=side*amp*bump*.78; break;                      // S curve
-    case 2: curve=side*amp*(a*.48+triple*.42); break;             // layered wave
-    case 3: curve=side*amp*(a*.3+fast*.62); break;                // tight zigzag
-    case 4: curve=side*amp*(bump*.55+triple*.3+fast*.16); break;  // braided curve
-    case 5: curve=side*amp*(a*.55+Math.sin(4*Math.PI*t)*.5); break;// rippling arc
-    case 6: curve=side*amp*(Math.sin(2*Math.PI*t)*.45+Math.sin(5*Math.PI*t)*.32+Math.sin(7*Math.PI*t)*.18); break;
-    default: curve=side*amp*(a*.22)+side*amp*.18*Math.sin(2*Math.PI*t); break;
+   const t=i/steps,env=Math.pow(Math.sin(Math.PI*t),.8);let u=t,offset=0;
+   if(controls){
+    const z=t*(controls.length-1),seg=Math.min(controls.length-2,Math.floor(z)),q=z-seg;
+    const p0=controls[Math.max(0,seg-1)],p1=controls[seg],p2=controls[seg+1],p3=controls[Math.min(controls.length-1,seg+2)];
+    const cat=(v0,v1,v2,v3)=>.5*((2*v1)+(-v0+v2)*q+(2*v0-5*v1+4*v2-v3)*q*q+(-v0+3*v1-3*v2+v3)*q*q*q);
+    u=cat(p0.x,p1.x,p2.x,p3.x);offset=cat(p0.y,p1.y,p2.y,p3.y)*d;
+   }else{
+    const a=Math.sin(Math.PI*t),bump=Math.sin(2*Math.PI*t),triple=Math.sin(3*Math.PI*t),fast=Math.sin(6*Math.PI*t);let curve=0;
+    switch(style){case 0:curve=amp*d*a*.72;break;case 1:curve=amp*d*bump*.78;break;case 2:curve=amp*d*(a*.48+triple*.42);break;case 3:curve=amp*d*(a*.3+fast*.62);break;case 4:curve=amp*d*(bump*.55+triple*.3+fast*.16);break;case 5:curve=amp*d*(a*.55+Math.sin(4*Math.PI*t)*.5);break;case 6:curve=amp*d*(Math.sin(2*Math.PI*t)*.45+Math.sin(5*Math.PI*t)*.32+Math.sin(7*Math.PI*t)*.18);break;default:curve=amp*d*(a*.22)+amp*d*.18*Math.sin(2*Math.PI*t);}
+    offset=curve+env*d*(Math.sin(phase+style)*.055*Math.sin((style+2)*Math.PI*t));
    }
-   // Give every bot and shot a distinct phase without moving either endpoint.
-   curve+=env*d*(Math.sin(phase+style)*.055*Math.sin((style+2)*Math.PI*t));
-   if(style===7&&k%3===0)curve*=.22; // occasional deliberately simple/direct route
-   pts.push({x:b.x+dx*t+nx*curve,y:b.y+dy*t+ny*curve});
+   pts.push({x:b.x+dx*u+nx*offset,y:b.y+dy*u+ny*offset});
   }
   let collisions=0,wallPenalty=0,length=0,minClear=1e9;
-  for(let i=1;i<pts.length;i++){
-   const p=pts[i],q=pts[i-1];length+=Math.hypot(p.x-q.x,p.y-q.y);
-   if(p.x<8||p.x>W-8||p.y<8||p.y>H-8)wallPenalty+=1800;
-   for(const o of obstacles){
-    const vx=p.x-o.x,vy=p.y-o.y,rr=Math.hypot(vx,vy),ang=Math.atan2(vy,vx),clear=rr-surfaceRadius(o,ang)-5;
-    minClear=Math.min(minClear,clear);
-    if(clear<0)collisions+=1+Math.min(5,-clear/8);
-   }
-  }
-  const score=collisions*100000+wallPenalty+length+Math.abs(amp)*.018+(minClear>0&&minClear<18?(18-minClear)*2:0);
+  for(let i=1;i<pts.length;i++){const p=pts[i],q=pts[i-1];length+=Math.hypot(p.x-q.x,p.y-q.y);if(p.x<8||p.x>W-8||p.y<8||p.y>H-8)wallPenalty+=1800;for(const o of obstacles){const vx=p.x-o.x,vy=p.y-o.y,rr=Math.hypot(vx,vy),ang=Math.atan2(vy,vx),clear=rr-surfaceRadius(o,ang)-5;minClear=Math.min(minClear,clear);if(clear<0)collisions+=1+Math.min(5,-clear/8);}}
+  const score=collisions*100000+wallPenalty+length+Math.abs(amp)*d*.018+(minClear>0&&minClear<18?(18-minClear)*2:0);
   if(score<bestScore){bestScore=score;best=pts;}
  }
  return best||[{x:b.x,y:b.y},{x:e.x,y:e.y}];
@@ -99,21 +84,21 @@ function generateAttackPath(b,e,aiCoefficients=null){
 
 async function makeShot(b,e){
  designingShot=true;turnWaiting=true;
- let aiCoefficients=null,shapeLabel='';
+ let aiDesign=null,shapeLabel='';
  if(cloudAIEnabled){
   try{
-   const response=await fetch('/api/attack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.id,name:b.name,role:b.role,personality:['bold flanker','unpredictable feinter','patient orbiting tactician','creative angle-shifter','defensive counter-player'][b.personality],context:'Create a beautiful, memorable attack line for this target and this bot role.'}),signal:AbortSignal.timeout(13000)});
+   const response=await fetch('/api/attack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.id,name:b.name,role:b.role,personality:['bold flanker','unpredictable feinter','patient orbiting tactician','creative angle-shifter','defensive counter-player'][b.personality],context:'Design a complete, distinctive path to this opponent. Plan several deliberate bends, not just one arc.'}),signal:AbortSignal.timeout(13000)});
    if(!response.ok)throw new Error('AI trajectory service unavailable');
-   const design=await response.json();if(Array.isArray(design.coefficients)&&design.coefficients.length===4){aiCoefficients=design.coefficients;shapeLabel=design.shape||'AI-designed';}
-  }catch(error){aiCoefficients=null;console.warn('Using local curve planner:',error.message);}
+   const design=await response.json();if(Array.isArray(design.waypoints)&&design.waypoints.length>=4){aiDesign=design;shapeLabel=design.shape||'AI waypoint design';}
+  }catch(error){aiDesign=null;console.warn('Using local curve planner:',error.message);}
  }
- const pts=generateAttackPath(b,e,aiCoefficients),distance=Math.hypot(e.x-b.x,e.y-b.y),duration=clamp(distance/260,.7,2.4);
+ const pts=generateAttackPath(b,e,aiDesign),distance=Math.hypot(e.x-b.x,e.y-b.y),duration=clamp(distance/260,.7,2.4);
  designingShot=false;
  const style=(b.personality*3+b.shots)%8,dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
  let amplitude=0;for(const p of pts){const t=((p.x-b.x)*dx+(p.y-b.y)*dy)/(d*d),off=Math.abs((p.x-(b.x+dx*t))*nx+(p.y-(b.y+dy*t))*ny);amplitude=Math.max(amplitude,off);}
  const forms=['A·sin(πt)','A·sin(2πt)','A·[0.48sin(πt)+0.42sin(3πt)]','A·[0.3sin(πt)+0.62sin(6πt)]','A·[0.55sin(2πt)+0.3sin(3πt)+0.16sin(6πt)]','A·[0.55sin(πt)+0.5sin(4πt)]','A·[0.45sin(2πt)+0.32sin(5πt)+0.18sin(7πt)]','A·[0.22sin(πt)+0.18sin(2πt)]'];
- const curveFormula=aiCoefficients?'A·('+aiCoefficients.map((v,i)=>v.toFixed(2)+'sin('+[1,2,3,5][i]+'πt)').join(' + ')+')':forms[style];
- const equation='P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+curveFormula+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
+ const curveFormula=aiDesign?'Catmull–Rom spline through '+JSON.stringify([[0,0],...aiDesign.waypoints,[1,0]]):forms[style];
+ const equation=aiDesign?'P(t)=S(t), where S is a smooth Catmull–Rom spline through local path points '+JSON.stringify([[0,0],...aiDesign.waypoints,[1,0]])+'; mapped from shooter to target.':'P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+curveFormula+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
  shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style,shapeLabel});
  b.shots++;b.cool=rand(1.1,2.3);
  const reaction=b.pendingReaction||'';b.pendingReaction='';
