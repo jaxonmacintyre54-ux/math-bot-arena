@@ -40,7 +40,7 @@ if(shots.length===0&&bots.length){
   const i=(nextFireIndex+k)%bots.length,b=bots[i];
   if(b.hp<=0||b.cool>0)continue;
   const e=nearestEnemy(b);
-  if(e&&dist(b,e)<Math.min(W,H)*.72){makeShot(b,e);nextFireIndex=(i+1)%bots.length;break;}
+  if(e){makeShot(b,e);nextFireIndex=(i+1)%bots.length;break;}
  }
 }
 if(bots.filter(b=>b.hp>0).length<2){if(elapsed>8){say(bots[0],'That was a good match. Resetting the arena soon.');} }}
