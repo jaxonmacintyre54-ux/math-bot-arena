@@ -112,7 +112,8 @@ async function makeShot(b,e){
  const style=(b.personality*3+b.shots)%8,dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
  let amplitude=0;for(const p of pts){const t=((p.x-b.x)*dx+(p.y-b.y)*dy)/(d*d),off=Math.abs((p.x-(b.x+dx*t))*nx+(p.y-(b.y+dy*t))*ny);amplitude=Math.max(amplitude,off);}
  const forms=['A·sin(πt)','A·sin(2πt)','A·[0.48sin(πt)+0.42sin(3πt)]','A·[0.3sin(πt)+0.62sin(6πt)]','A·[0.55sin(2πt)+0.3sin(3πt)+0.16sin(6πt)]','A·[0.55sin(πt)+0.5sin(4πt)]','A·[0.45sin(2πt)+0.32sin(5πt)+0.18sin(7πt)]','A·[0.22sin(πt)+0.18sin(2πt)]'];
- const equation='P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+forms[style]+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
+ const curveFormula=aiCoefficients?'A·('+aiCoefficients.map((v,i)=>v.toFixed(2)+'sin('+[1,2,3,5][i]+'πt)').join(' + ')+')':forms[style];
+ const equation='P(t)=(x₀+Δx·t−nₓ·f(t), y₀+Δy·t−nᵧ·f(t)), where f(t)='+curveFormula+' and A≈'+Math.round(amplitude)+'; 0≤t≤1.';
  shots.push({pts,team:b.team,color:b.color,age:0,duration,lastIndex:0,owner:b.id,style,shapeLabel});
  b.shots++;b.cool=rand(1.1,2.3);
  const reaction=b.pendingReaction||'';b.pendingReaction='';
