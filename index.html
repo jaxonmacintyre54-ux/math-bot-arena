@@ -132,6 +132,7 @@ function update(dt){
   let stopped=false;
   for(let i=shot.lastIndex+1;i<=index&&!stopped;i++){
    const p=shot.pts[i];
+   if(p.x<8||p.x>W-8||p.y<8||p.y>H-8){shot.dead=true;stopped=true;clearShotBubble(shot);break;}
    for(let oi=0;oi<obstacles.length;oi++){
     const o=obstacles[oi],dx=p.x-o.x,dy=p.y-o.y,a=Math.atan2(dy,dx),rad=Math.hypot(dx,dy),surface=surfaceRadius(o,a);
     if(rad<=surface+2){dents.push({obstacle:oi,angle:a,depth:Math.min(25,o.r*.34),width:.24});shot.dead=true;stopped=true;clearShotBubble(shot);break;}
