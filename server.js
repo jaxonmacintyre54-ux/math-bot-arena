@@ -93,7 +93,7 @@ const server = http.createServer(async (req, res) => {
           model: MODEL,
           input: prompt,
           store: false,
-          generation_config: { thinking_level: "low", max_output_tokens: 80 }
+          generation_config: { thinking_level: "low", max_output_tokens: 512 }
         }),
         signal: AbortSignal.timeout(18_000)
       });
