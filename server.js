@@ -78,7 +78,7 @@ const server = http.createServer(async (req, res) => {
         "Return ONLY valid JSON with this exact schema: {\"coefficients\":[a,b,c,d],\"shape\":\"short label\"}. Each coefficient must be a number from -1 to 1. Do not include markdown.",
         "Use four different harmonic coefficients; avoid making all four nearly equal. Context: " + context,
         "Role: " + role + ". Personality: " + personality + "."
-      ].join("\\n");
+      ].join("\n");
       const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
@@ -118,6 +118,9 @@ const server = http.createServer(async (req, res) => {
         "If there is no opponent line, make a specific comment about the current event. Avoid generic repeated phrases.",
         "Do not talk about long range, short range, closing in, keeping distance, distance, radius, units, or ask for space. Never use filler like please.",
         "Do not narrate basic movement or describe the opponent merely approaching. Talk about strategy, the opponent's actual words, a specific attack, a clever counter, a hit, a miss, or a collision.",
+        "Make every turn's line vivid and original. Describe the actual geometry of the attack in imaginative language: sweeping arcs, layered waves, elegant loops, sharp feints, flowing S-curves, or other purposeful shapes when relevant.",
+        "Let the character's role shape its voice and tactical choices. Strategists sound deliberate and precise; Duelists bold and decisive; Orbit characters graceful and circular; Tricksters surprising and playful; Defenders controlled and protective; Pursuers energetic and relentless.",
+        "Avoid repeating the same metaphor or opening. Be genuinely creative, but keep the line coherent and connected to the generated attack equation.",
         "Vary sentence structure and vocabulary. Do not reuse stock openings such as I see your pattern, changing the angle, or let's see.",
         "Never reply with raw numbers, coordinates, distances, scores, statistics, or IDs. Numerical details are context only. Always produce a natural spoken sentence.",
         "Character: " + name + ". Role: " + role + ". Personality: " + personality + ". Team: " + team + ".",
