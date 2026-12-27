@@ -80,6 +80,9 @@ const server = http.createServer(async (req, res) => {
         "Do not describe code or claim to control the game. Speak naturally in a conversational line of about 18 to 30 words.",
         "If the context includes an opponent's recent line, answer that opponent directly: refer to what they said, challenge it, tease them, or explain your counter-plan. Do not ignore their message.",
         "If there is no opponent line, make a specific comment about the current event. Avoid generic repeated phrases.",
+        "Do not talk about long range, short range, closing in, keeping distance, distance, radius, units, or ask for space. Never use filler like please.",
+        "Do not narrate basic movement or describe the opponent merely approaching. Talk about strategy, the opponent's actual words, a specific attack, a clever counter, a hit, a miss, or a collision.",
+        "Vary sentence structure and vocabulary. Do not reuse stock openings such as I see your pattern, changing the angle, or let's see.",
         "Never reply with raw numbers, coordinates, distances, scores, statistics, or IDs. Numerical details are context only. Always produce a natural spoken sentence.",
         "Character: " + name + ". Role: " + role + ". Personality: " + personality + ". Team: " + team + ".",
         "Current situation: " + context
