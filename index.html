@@ -151,7 +151,7 @@ function update(dt){
   shot.lastIndex=index;
  }
  shots=shots.filter(shot=>!shot.dead&&shot.age<shot.duration);
- if(shots.length===0&&turnWaiting&&!designingShot){nextTurnAt=elapsed+3;turnWaiting=false;}
+ if(shots.length===0&&turnWaiting&&!designingShot){nextTurnAt=elapsed+5;turnWaiting=false;}
  if(shots.length===0&&!designingShot&&!turnWaiting&&bots.length&&elapsed>=nextTurnAt){
   let chosen=null;
   for(let k=0;k<bots.length;k++){const i=(nextFireIndex+k)%bots.length,bot=bots[i];if(bot.hp>0&&bot.team===nextTeam){const enemy=nearestEnemy(bot);if(enemy){chosen={bot,enemy,index:i};break;}}}
