@@ -5,12 +5,12 @@
 </style></head><body><div id="app">
 <header class="top"><div class="brand">MATH BOT ARENA</div><span class="pill" id="status">AUTONOMOUS BATTLE</span><button class="btn" id="pause">Pause</button><button class="btn" id="reset">Reset</button><button class="btn" id="add">+ Bot</button><select class="select" id="speed"><option value="1">1× speed</option><option value="1.5">1.5× speed</option><option value="2.5">2.5× speed</option><option value="4">4× speed</option></select></header>
 <div class="arena"><canvas id="arena"></canvas></div>
-<footer class="bottom"><div class="panel"><span class="stats" id="stats">Loading bots…</span><span class="hint">Bots move, avoid obstacles, plan paths and attack on their own.</span></div><div class="panel" style="flex:1"><button class="btn active chatToggle" id="chatToggle">AI conversations: ON</button><div class="feed" id="feed" aria-live="polite"></div></div></footer>
+<footer class="bottom"><div class="panel"><span class="stats" id="stats">Loading bots…</span><span class="hint">Bots stay fixed in place. They take turns firing one shot at a time.</span></div><div class="panel" style="flex:1"><button class="btn active chatToggle" id="chatToggle">AI conversations: ON</button><div class="feed" id="feed" aria-live="polite"></div></div></footer>
 </div>
 <script>
 (()=>{
 const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'),feed=document.getElementById('feed');
-let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,chatOn=true,obstacles=[];
+let W=900,H=600,dpr=1,paused=false,speed=1,last=0,elapsed=0,shots=[],bots=[],nextId=0,nextFireIndex=0,chatOn=true,obstacles=[];
 const colors=['#ef476f','#118ab2','#06a77d','#9b5de5','#f08c28','#536dfe','#c445b5','#52796f'];
 const names=['Nova','ZigZag','Orbit','Vector','Pulse','Drift','Prism','Echo','Comet','Mantis','Axiom','Quark'];
 const roles=['Strategist','Duelist','Orbit','Trickster','Defender','Pursuer'];
@@ -20,7 +20,7 @@ function makeObstacles(){obstacles=[{x:W*.5,y:H*.48,r:Math.min(W,H)*.105},{x:W*.
 function log(msg){const d=document.createElement('div');d.innerHTML=msg;feed.prepend(d);while(feed.children.length>35)feed.lastChild.remove();}
 function say(b,msg){if(!chatOn)return;b.bubble=msg;b.bubbleTime=2.8;log('<b style="color:'+b.color+'">'+b.name+':</b> '+msg);}
 function createBot(x,y,team){const id=++nextId;return{id,name:names[(id-1)%names.length],team,color:colors[(id-1)%colors.length],x:x??rand(45,W-45),y:y??rand(45,H-45),vx:rand(-1,1),vy:rand(-1,1),angle:rand(0,6.28),phase:rand(0,6.28),role:roles[(id-1)%roles.length],hp:100,age:rand(0,2),cool:rand(.2,1.8),bubble:'',bubbleTime:0,shots:0,personality:(id-1)%5,think:rand(.2,1)};}
-function reset(){bots=[];shots=[];nextId=0;for(let i=0;i<6;i++)bots.push(createBot(W*(.17+(i%3)*.32),H*(i<3?.22:.76),i<3?0:1));log('<b>Arena:</b> New match started.');}
+function reset(){bots=[];shots=[];nextId=0;nextFireIndex=0;for(let i=0;i<6;i++)bots.push(createBot(W*(.17+(i%3)*.32),H*(i<3?.22:.76),i<3?0:1));log('<b>Arena:</b> New match started.');}
 function nearestEnemy(b){let list=bots.filter(o=>o.team!==b.team&&o.hp>0);list.sort((a,c)=>dist(b,a)-dist(b,c));return list[0]||null;}
 function avoidVector(b){let ax=0,ay=0;for(const o of obstacles){let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1,min=o.r+30;if(d<min){let f=(min-d)/min;ax+=dx/d*f*2.8;ay+=dy/d*f*2.8;}}for(const o of bots){if(o===b)continue;let dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy)||1;if(d<28){let f=(28-d)/28;ax+=dx/d*f*1.8;ay+=dy/d*f*1.8;}}let margin=35;if(b.x<margin)ax+=(margin-b.x)/margin*2;if(b.x>W-margin)ax-=(b.x-(W-margin))/margin*2;if(b.y<margin)ay+=(margin-b.y)/margin*2;if(b.y>H-margin)ay-=(b.y-(H-margin))/margin*2;return{x:ax,y:ay};}
 function planMove(b,e,dt){const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,avoid=avoidVector(b);let tx=ux,ty=uy;
@@ -32,16 +32,25 @@ b.x+=b.vx*dt;b.y+=b.vy*dt;b.x=clamp(b.x,18,W-18);b.y=clamp(b.y,18,H-18);
 }
 function makeShot(b,e){let dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,nx=-uy,ny=ux;let bend=(Math.sin(b.phase+b.age*1.7)*.3)+(b.personality-2)*.12;let pts=[];for(let i=0;i<=45;i++){let t=i/45,curve=Math.sin(Math.PI*t)*bend*d*.55;pts.push({x:b.x+dx*t+nx*curve,y:b.y+dy*t+ny*curve});}shots.push({pts,team:b.team,color:b.color,age:0,owner:b.id});b.shots++;b.cool=rand(1.1,2.3);say(b,['I mapped a curved route around the obstacle.','Changing the angle. Let’s see you counter this.','Predictable movement. I’m adjusting my trajectory.','Testing a new path instead of repeating the last one.','I found an opening. Moving in.'][Math.floor(rand(0,5))]);}
 function dialogue(b,e){if(!chatOn||b.bubbleTime>1.5)return;let gap=dist(b,e);let options=gap<100?['You’re close. Let’s make this interesting.','I’m switching to close-range tactics.','Nice pressure. I’m not staying here.']:gap>W*.55?['You’re keeping your distance. I’ll close the gap.','I’m recalculating the approach.','Long-range game? I can work with that.']:['I see your pattern. Trying a different route.','That move was clever. I’m adapting.','I’m watching your trajectory, not just your position.'];if(Math.random()<.0025)say(b,options[Math.floor(Math.random()*options.length)]);}
-function update(dt){elapsed+=dt;for(const b of bots){if(b.hp<=0)continue;b.age+=dt;b.cool-=dt;b.bubbleTime=Math.max(0,b.bubbleTime-dt);let e=nearestEnemy(b);if(!e)continue;planMove(b,e,dt);if(b.cool<=0&&dist(b,e)<Math.min(W,H)*.72)makeShot(b,e);else dialogue(b,e);}
+function update(dt){elapsed+=dt;for(const b of bots){if(b.hp<=0)continue;b.age+=dt;b.cool-=dt;b.bubbleTime=Math.max(0,b.bubbleTime-dt);let e=nearestEnemy(b);if(!e)continue;dialogue(b,e);}
 for(const s of shots){s.age+=dt;let target=bots.find(b=>b.id!==s.owner&&b.team!==s.team&&b.hp>0);if(!target)continue;let p=s.pts[Math.min(s.pts.length-1,Math.floor(s.age*32))];if(p&&Math.hypot(p.x-target.x,p.y-target.y)<18){target.hp=Math.max(0,target.hp-16);s.age=99;let owner=bots.find(b=>b.id===s.owner);if(owner&&Math.random()<.55)say(owner,'Hit confirmed. Updating my next move.');if(target.hp===0)say(target,'Good round. You got that one.');}}
-shots=shots.filter(s=>s.age<1.5);if(bots.filter(b=>b.hp>0).length<2){if(elapsed>8){say(bots[0],'That was a good match. Resetting the arena soon.');} }}
+shots=shots.filter(s=>s.age<1.5);
+if(shots.length===0&&bots.length){
+ for(let k=0;k<bots.length;k++){
+  const i=(nextFireIndex+k)%bots.length,b=bots[i];
+  if(b.hp<=0||b.cool>0)continue;
+  const e=nearestEnemy(b);
+  if(e&&dist(b,e)<Math.min(W,H)*.72){makeShot(b,e);nextFireIndex=(i+1)%bots.length;break;}
+ }
+}
+if(bots.filter(b=>b.hp>0).length<2){if(elapsed>8){say(bots[0],'That was a good match. Resetting the arena soon.');} }}
 function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#f9fbff';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#e4ebf2';ctx.lineWidth=1;for(let x=0;x<W;x+=28){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}for(let y=0;y<H;y+=28){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
 ctx.strokeStyle='#b7c7d6';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.moveTo(0,H/2);ctx.lineTo(W,H/2);ctx.stroke();
 for(const o of obstacles){ctx.beginPath();ctx.arc(o.x,o.y,o.r,0,Math.PI*2);ctx.fillStyle='#18202c';ctx.fill();ctx.strokeStyle='#40536a';ctx.lineWidth=3;ctx.stroke();}
 for(const s of shots){let n=Math.min(s.pts.length,Math.floor(s.age*32)+1);if(n<2)continue;ctx.beginPath();ctx.moveTo(s.pts[0].x,s.pts[0].y);for(let i=1;i<n;i++)ctx.lineTo(s.pts[i].x,s.pts[i].y);ctx.strokeStyle=s.color;ctx.globalAlpha=.85;ctx.lineWidth=3;ctx.stroke();ctx.globalAlpha=1;}
 for(const b of bots){if(b.hp<=0)continue;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.atan2(b.vy,b.vx));ctx.beginPath();ctx.arc(0,0,12,0,Math.PI*2);ctx.fillStyle=b.color;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke();ctx.beginPath();ctx.moveTo(4,-4);ctx.lineTo(10,0);ctx.lineTo(4,4);ctx.fillStyle='#fff';ctx.fill();ctx.restore();ctx.fillStyle='#172536';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(b.name+' · '+Math.ceil(b.hp),b.x,b.y+27);ctx.fillStyle='#dce8f0';ctx.fillRect(b.x-16,b.y+31,32,4);ctx.fillStyle=b.color;ctx.fillRect(b.x-16,b.y+31,32*b.hp/100,4);
 if(b.bubbleTime>0){let msg=b.bubble.length>44?b.bubble.slice(0,41)+'…':b.bubble;ctx.font='11px Arial';let bw=Math.min(220,ctx.measureText(msg).width+14),bx=clamp(b.x-bw/2,3,W-bw-3),by=Math.max(4,b.y-53);ctx.fillStyle='#fff';ctx.strokeStyle=b.color;ctx.lineWidth=1.5;roundRect(bx,by,bw,24,7);ctx.fill();ctx.stroke();ctx.fillStyle='#152638';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(msg,bx+bw/2,by+12);ctx.textBaseline='alphabetic';}}
-document.getElementById('stats').textContent='Bots: '+bots.filter(b=>b.hp>0).length+'/'+bots.length+'  •  Projectiles: '+shots.length+'  •  '+elapsed.toFixed(1)+'s';}
+document.getElementById('stats').textContent='Stationary bots: '+bots.filter(b=>b.hp>0).length+'/'+bots.length+'  •  Projectiles: '+shots.length+'  •  '+elapsed.toFixed(1)+'s';}
 function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
 function frame(now){let dt=Math.min(.04,(now-last)/1000||0);last=now;if(!paused){let step=dt*speed;let n=Math.max(1,Math.ceil(step/.012));for(let i=0;i<n;i++)update(step/n);}draw();requestAnimationFrame(frame);}
 document.getElementById('pause').onclick=()=>{paused=!paused;document.getElementById('pause').textContent=paused?'Resume':'Pause';};
