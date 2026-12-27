@@ -1,0 +1,113 @@
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PORT = Number(process.env.PORT || 3000);
+const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const limits = new Map();
+
+function send(res, status, data) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  res.end(JSON.stringify(data));
+}
+
+function allowed(ip) {
+  const now = Date.now();
+  const old = limits.get(ip) || { start: now, count: 0 };
+  if (now - old.start > 60_000) {
+    old.start = now;
+    old.count = 0;
+  }
+  old.count++;
+  limits.set(ip, old);
+  return old.count <= 25;
+}
+
+async function readBody(req) {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 6000) throw new Error("Request too large");
+  }
+  return JSON.parse(raw || "{}");
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+
+  if (req.method === "GET" && url.pathname === "/health") {
+    return send(res, 200, { ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/chat") {
+    const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+    if (!allowed(ip)) return send(res, 429, { error: "Too many requests. Try again in a minute." });
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error: "Cloud AI is not configured on the server yet." });
+
+    try {
+      const data = await readBody(req);
+      const name = String(data.name || "Arena bot").slice(0, 32);
+      const role = String(data.role || "Competitor").slice(0, 40);
+      const personality = String(data.personality || "adaptive tactician").slice(0, 80);
+      const team = String(data.team || "unknown").slice(0, 16);
+      const context = String(data.context || "The match is underway.").slice(0, 500);
+
+      const prompt = [
+        "You write dialogue for one character in a competitive abstract math-bot arena.",
+        "Stay in character. React specifically to the situation; sound natural, distinct, and clever.",
+        "Do not describe code or claim to control the game. Output exactly one short spoken line, at most 14 words.",
+        "Avoid generic repeated phrases.",
+        "Character: " + name + ". Role: " + role + ". Personality: " + personality + ". Team: " + team + ".",
+        "Current situation: " + context
+      ].join("\n");
+
+      const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": process.env.GEMINI_API_KEY
+        },
+        body: JSON.stringify({
+          model: MODEL,
+          input: prompt,
+          store: false,
+          generation_config: { thinking_level: "low" }
+        }),
+        signal: AbortSignal.timeout(18_000)
+      });
+
+      const result = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        const message = result.error?.message || "AI provider request failed";
+        return send(res, upstream.status === 429 ? 429 : 502, { error: message.slice(0, 240) });
+      }
+
+      const text = String(result.output_text || "").trim().replace(/^["']|["']$/g, "").slice(0, 180);
+      if (!text) return send(res, 502, { error: "The AI returned an empty reply." });
+      return send(res, 200, { text });
+    } catch (error) {
+      const message = error.message === "Request too large" ? error.message : "Cloud AI timed out or could not be reached.";
+      return send(res, 500, { error: message });
+    }
+  }
+
+  if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin"
+    });
+    return fs.createReadStream(path.join(__dirname, "index.html")).pipe(res);
+  }
+
+  send(res, 404, { error: "Not found" });
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log("Math Bot Arena cloud server listening on " + PORT);
+});
